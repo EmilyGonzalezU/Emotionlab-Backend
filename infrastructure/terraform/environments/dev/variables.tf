@@ -115,7 +115,7 @@ variable "lens_tables_account_id" {
 variable "cors_allowed_origins" {
   description = "Orígenes frontend permitidos separados por coma; incluya el origen del sitio y null para Electron si corresponde."
   type        = string
-  default     = "http://localhost:5173,http://127.0.0.1:5173,null"
+  default     = "http://localhost:5173,http://127.0.0.1:5173,emotionlab://bundle"
 }
 
 variable "s3_versioning_enabled" {

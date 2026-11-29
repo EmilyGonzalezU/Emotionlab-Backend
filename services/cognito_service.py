@@ -15,9 +15,7 @@ from typing import Any, Mapping, Optional
 
 import boto3
 from botocore.exceptions import ClientError
-from jose import jwt as jose_jwt
-from jose.backends.base import Key
-from jose.utils import base64url_decode
+import jwt as jose_jwt
 
 from core.exceptions import (
     AuthenticationError,
@@ -73,14 +71,10 @@ class CognitoService:
                 f"No se pudo descargar JWKS de Cognito ({url}): {err}"
             ) from err
 
-    def _get_key(self, kid: str) -> Optional[Key]:
-        import json
-        from jose.backends import RSAKey
-
+    def _get_key(self, kid: str) -> Optional[Any]:
         for key in self._jwks:
             if key.get("kid") == kid:
-                public_key = RSAKey(key, algorithm=key["alg"])
-                return public_key
+                return jose_jwt.PyJWK.from_dict(key).key
         return None
 
     # ------------------------------------------------------------------
@@ -93,7 +87,7 @@ class CognitoService:
 
         try:
             unverified_header = jose_jwt.get_unverified_header(token)
-        except jose_jwt.JWTError as err:
+        except jose_jwt.InvalidTokenError as err:
             raise AuthenticationError("Token invalido o corrupto") from err
 
         if unverified_header.get("alg") != "RS256":
@@ -114,11 +108,11 @@ class CognitoService:
                 public_key,
                 algorithms=["RS256"],
                 issuer=issuer,
-                options={"verify_at_hash": False, "verify_aud": False},
+                options={"verify_aud": False},
             )
         except jose_jwt.ExpiredSignatureError:
             raise AuthenticationError("Token expirado")
-        except jose_jwt.JWTError as err:
+        except jose_jwt.InvalidTokenError as err:
             raise AuthenticationError(f"Token invalido: {err}") from err
 
         if token_use and claims.get("token_use") != token_use:

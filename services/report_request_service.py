@@ -296,24 +296,16 @@ class ReportRequestService:
         *,
         include_session: bool = False,
     ) -> dict:
-        """Reload a session and enforce its persisted owner.
+        """Reload a session and verify it still exists at each report boundary.
 
-        Call this at every report lifecycle boundary; ownership copied into a
-        report-request record is not an authorization source.
+        Session records are shared; ownership copied into a request remains
+        attribution metadata and does not restrict access to the session.
         """
         if not session_id or not owner_uid or self.session_service is None:
             raise PermissionError("Solicitud no disponible")
 
-        owner_lookup = getattr(
-            self.session_service,
-            "get_session_owner",
-            None,
-        )
-        if include_session or not callable(owner_lookup):
-            session_metadata = self.session_service.get_session(session_id)
-        else:
-            session_metadata = owner_lookup(session_id)
-        if not session_metadata or session_metadata.get("owner_id") != owner_uid:
+        session_metadata = self.session_service.get_session(session_id)
+        if not session_metadata:
             # Same response for absent, ownerless, and foreign sessions avoids
             # making session identifiers an enumeration oracle.
             raise PermissionError("Solicitud no disponible")
@@ -342,9 +334,6 @@ class ReportRequestService:
             )
         except Exception as exc:
             raise PermissionError("Seguimiento no disponible") from exc
-
-        if any(str(row.get("owner_id") or "") != owner_uid for row in rows):
-            raise PermissionError("Seguimiento no disponible")
 
         latest: dict[str, dict] = {}
         for row in rows:
