@@ -23,7 +23,7 @@ El flujo oficial es:
 Se mantiene /reports/excel para el reporte general.
 """
 
-from flask import Blueprint, current_app, g, request, send_file
+from flask import Blueprint, current_app, request, send_file
 from io import BytesIO
 
 from core.roles import ROLE_TEACHER
@@ -53,10 +53,7 @@ def sessions_excel():
     de informes PDF individuales.
     """
 
-    user = getattr(g, "current_user", None) or {}
-    claims = getattr(g, "current_claims", None) or {}
-    role = user.get("rol")
-    owner_id = None if role == ROLE_ADMIN else str(user.get("uid") or user.get("sub") or claims.get("sub") or "__NO_OWNER__")
+    owner_id = None
     data = current_app.extensions[
         "services"
     ]["report_service"].generate_sessions_excel(

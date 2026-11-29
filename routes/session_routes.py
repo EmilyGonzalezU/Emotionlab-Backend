@@ -31,8 +31,26 @@ def _owned_by_actor(session: dict) -> bool:
     return bool(actor_uid and owner_id and actor_uid == owner_id)
 
 
-def _owned_sessions(sessions: list[dict]) -> list[dict]:
-    return [session for session in sessions if _owned_by_actor(session)]
+def _owner_name(owner_id: str | None) -> str:
+    if not owner_id:
+        return "No identificado"
+    service = current_app.extensions["services"].get("user_service")
+    user = service.get_user(str(owner_id)) if service else None
+    return str((user or {}).get("nombre") or "Especialista no identificado")
+
+
+def _decorate_sessions(sessions: list[dict]) -> list[dict]:
+    names = {}
+    user_service = current_app.extensions["services"].get("user_service")
+    for session in sessions:
+        owner_id = str(session.get("owner_id") or "")
+        if owner_id and owner_id not in names:
+            user = user_service.get_user(owner_id) if user_service else None
+            names[owner_id] = str((user or {}).get("nombre") or "Especialista no identificado")
+    return [
+        {**session, "owner_name": names.get(str(session.get("owner_id") or ""), "No identificado")}
+        for session in sessions
+    ]
 
 
 # ==========================================================
@@ -52,7 +70,7 @@ def list_sessions():
 
         return jsonify([
             _session_summary(item)
-            for item in _owned_sessions(service.search_by_name(name))
+            for item in _decorate_sessions(service.search_by_name(name))
         ]), 200
 
     fecha = (
@@ -71,7 +89,7 @@ def list_sessions():
         )
     )
 
-    return jsonify([_session_summary(session) for session in _owned_sessions(sessions)]), 200
+    return jsonify([_session_summary(session) for session in _decorate_sessions(sessions)]), 200
 
 
 # ==========================================================
@@ -108,7 +126,7 @@ def get_sessions_by_participant(participant_id):
             participant_id
         )
 
-        sessions = _owned_sessions(sessions)
+        sessions = _decorate_sessions(sessions)
 
         return jsonify([
             _session_summary(session)
@@ -149,7 +167,7 @@ def get_session(session_id):
         session_id
     )
 
-    if not session or not _owned_by_actor(session):
+    if not session:
 
         return jsonify(
             {
@@ -162,6 +180,9 @@ def get_session(session_id):
             "session_id": session.get(
                 "session_id"
             ),
+
+            "owner_id": session.get("owner_id"),
+            "owner_name": _owner_name(session.get("owner_id")),
 
             "participant_id": session.get(
                 "participant_id"
@@ -261,7 +282,7 @@ def update_session(session_id):
 
     service = _get_session_service()
     session = service.get_session_detail(session_id)
-    if not session or not _owned_by_actor(session):
+    if not session:
         return jsonify({"error": "Sesion no encontrada"}), 404
 
     body = request.get_json(
@@ -402,7 +423,7 @@ def update_session_name(session_id):
         session_service = _get_session_service()
 
         session = session_service.get_session_detail(session_id)
-        if not session or not _owned_by_actor(session):
+        if not session:
             return jsonify({"error": "Sesion no encontrada"}), 404
 
         session_service.update_name(
@@ -439,6 +460,27 @@ def update_session_name(session_id):
         ), 500
 
 
+@sessions_bp.delete("/<session_id>")
+@jwt_required
+@roles_required(ROLE_TEACHER)
+def delete_session(session_id):
+    service = _get_session_service()
+    session = service.get_session_detail(session_id)
+    if not session or not _owned_by_actor(session):
+        return jsonify({"error": "Solo el especialista creador puede eliminar esta sesión."}), 404
+
+    status = str(session.get("status") or session.get("estado") or "").lower()
+    if status in {"capturing", "finalizing", "importing"}:
+        return jsonify({"error": "No se puede eliminar una sesión que está en curso."}), 409
+
+    try:
+        service.delete_session(session_id)
+        return jsonify({"session_id": session_id, "deleted": True}), 200
+    except Exception:
+        current_app.logger.exception("Error eliminando sesión")
+        return jsonify({"error": "No se pudo eliminar la sesión."}), 500
+
+
 # ==========================================================
 # RESUMEN DE SESIÓN
 # ==========================================================
@@ -448,6 +490,9 @@ def _session_summary(session):
     service = _get_session_service()
 
     return {
+
+        "owner_id": session.get("owner_id"),
+        "owner_name": session.get("owner_name") or _owner_name(session.get("owner_id")),
 
         "session_id": session.get(
             "session_id"

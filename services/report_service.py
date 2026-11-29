@@ -109,10 +109,8 @@ class ReportService:
         sessions: list[dict],
         owner_id: Optional[str],
     ) -> list[dict]:
-        """Limit a participant history to the session owner's scope."""
-        if not owner_id:
-            return []
-        return [session for session in sessions if session.get("owner_id") == owner_id]
+        """Return the shared participant history."""
+        return sessions
 
     # ==========================================================
     # PDF
@@ -155,8 +153,6 @@ class ReportService:
             )
 
         session_owner = session.get("owner_id")
-        if owner_id and session_owner != owner_id:
-            raise SessionNotFound("La sesiÃ³n no estÃ¡ disponible")
         history_owner = owner_id or session_owner
 
         participant_id = session.get(
@@ -1053,8 +1049,6 @@ class ReportService:
             "participant_id"
         )
 
-        if owner_id and session_data.get("owner_id") != owner_id:
-            raise SessionNotFound("La sesiÃ³n no estÃ¡ disponible")
 
         pdf_bytes = self.generate_individual_pdf(
             session_id,
@@ -1115,18 +1109,10 @@ class ReportService:
             # ReportRequestService passes the current, owner-verified session
             # snapshot. Reuse it without another DynamoDB lookup. Keep the
             # legacy direct-call path for entries that contain only a session ID.
-            if association.get("owner_id") is None:
-                session = self.session_service.get_session_detail(session_id)
-            elif association.get("owner_id") != owner_id:
-                session = dict(association)
-            else:
-                materialize = getattr(self.session_service, "_materialize_raw_json", None)
-                session = materialize(association) if callable(materialize) else dict(association)
-                session = session or dict(association)
-            if (
-                not session
-                or session.get("owner_id") != owner_id
-            ):
+            materialize = getattr(self.session_service, "_materialize_raw_json", None)
+            session = materialize(association) if callable(materialize) else dict(association)
+            session = session or dict(association)
+            if not session:
                 raise SessionNotFound("El seguimiento no estÃ¡ disponible")
             full_sessions.append(session)
 
@@ -1184,7 +1170,7 @@ class ReportService:
                 continue
             seen.add(session_id)
             session = self.session_service.get_session_detail(session_id)
-            if not session or session.get("owner_id") != owner_id:
+            if not session:
                 raise SessionNotFound("El seguimiento no está disponible")
             full_sessions.append(session)
         full_sessions.sort(key=lambda item: (str(item.get("fecha") or item.get("capture_started_at") or ""), str(item.get("hora") or ""), str(item.get("session_id") or "")))

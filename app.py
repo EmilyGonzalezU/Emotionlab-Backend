@@ -140,7 +140,7 @@ def _cors_origen_permitido(origin):
         "http://127.0.0.1:4173",
         "http://localhost:5000",
         "http://127.0.0.1:5000",
-        "file://",
+        "emotionlab://bundle",
     }
 
     if origin is None:
@@ -185,7 +185,7 @@ def create_app(services: dict | None = None) -> Flask:
         app,
         resources={
             r"/*": {
-                "origins": list(filter(None, (item.strip() for item in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")))),
+                "origins": list(filter(None, (item.strip() for item in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,emotionlab://bundle").split(",")))),
                 "always_send": True,
                 "methods": [
                     "GET",

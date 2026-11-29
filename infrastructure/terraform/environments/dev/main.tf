@@ -39,6 +39,44 @@ resource "aws_iam_role" "lambda" {
   tags = { Project = local.project, Environment = local.env }
 }
 
+resource "aws_iam_role" "lambda_model" {
+  count = var.model_image_uri != "" ? 1 : 0
+  name  = "${local.name_prefix}-model-execution"
+  assume_role_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "lambda.amazonaws.com" }, Action = "sts:AssumeRole" }]
+  })
+  tags = { Project = local.project, Environment = local.env }
+}
+
+resource "aws_iam_role_policy" "lambda_model_logs" {
+  count = var.model_image_uri != "" ? 1 : 0
+  name  = "${local.name_prefix}-model-logs"
+  role  = aws_iam_role.lambda_model[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = "arn:aws:logs:${var.aws_region}:${local.account_id}:log-group:/aws/lambda/${local.model_lambda_name}:*"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "lambda_model_invoke_external" {
+  count = !var.create_lambda_role && var.model_image_uri != "" ? 1 : 0
+  name  = "${local.name_prefix}-model-invoke"
+  role  = element(reverse(split("/", var.existing_lambda_role_arn)), 0)
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["lambda:InvokeFunction"]
+      Resource = module.lambda_model[0].function_arn
+    }]
+  })
+}
+
 resource "aws_iam_role_policy" "lambda_app" {
   count = var.create_lambda_role ? 1 : 0
   name  = "${local.name_prefix}-application-access"
@@ -67,13 +105,8 @@ resource "aws_iam_role_policy" "lambda_app" {
           aws_secretsmanager_secret.session_code_hmac.arn
         ]
       },
-      {
-        Effect   = "Allow"
-        Action   = ["ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage", "ecr:BatchCheckLayerAvailability"]
-        Resource = [module.ecr_model.repository_arn]
-      },
       { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "arn:aws:logs:${var.aws_region}:${local.account_id}:log-group:/aws/lambda/${local.name_prefix}-*:*" },
-    ], var.email_sender_address != "" ? [{ Effect = "Allow", Action = ["ses:SendEmail"], Resource = var.ses_source_arn != "" ? var.ses_source_arn : "arn:aws:ses:${var.aws_region}:${local.account_id}:identity/${var.email_sender_address}" }] : [], var.s3_kms_key_arn != "" ? [{ Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey", "kms:Encrypt"], Resource = var.s3_kms_key_arn }] : [])
+    ], var.email_sender_address != "" ? [{ Effect = "Allow", Action = ["ses:SendEmail"], Resource = var.ses_source_arn != "" ? var.ses_source_arn : "arn:aws:ses:${var.aws_region}:${local.account_id}:identity/${var.email_sender_address}" }] : [], var.s3_kms_key_arn != "" ? [{ Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey", "kms:Encrypt"], Resource = var.s3_kms_key_arn }] : [], var.model_image_uri != "" ? [{ Effect = "Allow", Action = ["lambda:InvokeFunction"], Resource = module.lambda_model[0].function_arn }] : [])
   })
 }
 
@@ -110,6 +143,7 @@ module "frontend_hosting" {
   acm_certificate_arn = var.frontend_acm_certificate_arn
   project             = local.project
   env                 = local.env
+  api_origin          = module.api_gateway.api_endpoint
 }
 # ============================================================
 # COGNITO
@@ -792,8 +826,8 @@ module "lambda_backend" {
     # en el backend Flask: se delega en el servicio remoto (imagen Docker con
     # scikit-learn 1.6.1). Si la URL no está disponible, el análisis queda en
     # `processing_error` y la captura se conserva (sin fallback local).
-    EMOTION_MODEL_V2_MODE    = "remote"
-    EMOTION_MODEL_V2_API_URL = "${module.api_gateway.api_endpoint}/predict-v2"
+    EMOTION_MODEL_V8_MODE          = var.model_image_uri != "" ? "lambda" : "local"
+    EMOTION_MODEL_V8_FUNCTION_NAME = var.model_image_uri != "" ? module.lambda_model[0].function_name : ""
 
     STORAGE_BACKEND                = "dynamodb"
     COGNITO_USER_POOL_ID           = module.cognito.user_pool_id
@@ -839,7 +873,7 @@ module "lambda_model" {
   image_uri     = var.model_image_uri
   timeout       = 30
   memory_size   = 1024
-  depends_on    = [module.ecr_model, aws_iam_role_policy.lambda_app, module.cloudwatch_logs]
+  depends_on    = [module.ecr_model, aws_iam_role_policy.lambda_model_logs, module.cloudwatch_logs]
 }
 
 # ============================================================
@@ -905,11 +939,8 @@ module "api_gateway" {
 
   api_name             = "${local.name_prefix}-api"
   backend_lambda_name  = local.backend_lambda_name
-  model_lambda_name    = local.model_lambda_name
   test_lambda_name     = local.test_lambda_name
-  model_enabled        = var.model_image_uri != ""
   backend_lambda_arn   = module.lambda_backend.function_arn
   test_lambda_arn      = module.lambda_test.function_arn
-  model_lambda_arn     = var.model_image_uri != "" ? module.lambda_model[0].function_arn : null
   cors_allowed_origins = split(",", var.cors_allowed_origins)
 }

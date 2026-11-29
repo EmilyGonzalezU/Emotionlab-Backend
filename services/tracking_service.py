@@ -185,7 +185,7 @@ class TrackingService:
         # verificables, el registro legacy queda denegado hasta su migración.
         if actor_ctx is not None:
             propietario = str(tracking.get("created_by") or "")
-            if not solicitante or not propietario or propietario != solicitante:
+            if not solicitante:
                 raise TrackingNotFound("El seguimiento no existe.")
 
         return tracking
@@ -223,7 +223,7 @@ class TrackingService:
             return
         actor_uid = self._actor_uid(actor_ctx)
         owner_id = str(session.get("owner_id") or "")
-        if not actor_uid or not owner_id or owner_id != actor_uid:
+        if not actor_uid:
             raise ValueError("La sesión no está disponible para este especialista.")
 
     def _sessions_for_actor(
@@ -236,7 +236,7 @@ class TrackingService:
         actor_uid = self._actor_uid(actor_ctx)
         if not actor_uid:
             return []
-        return [item for item in sessions if str(item.get("owner_id") or "") == actor_uid]
+        return sessions
 
     @staticmethod
     def _ensure_analyzed(session: Mapping[str, Any]) -> None:
@@ -359,6 +359,8 @@ class TrackingService:
             for field in fields
             if session.get(field) is not None
         }
+        if session.get("owner_id") is not None:
+            summary["owner_id"] = str(session.get("owner_id"))
 
         processing = session.get("model_processing")
         etapas = etapas_bienestar(processing)
@@ -575,11 +577,6 @@ class TrackingService:
         if actor_ctx is not None:
             if not solicitante:
                 return []
-            trackings = [
-                item
-                for item in trackings
-                if str(item.get("created_by") or "") == solicitante
-            ]
 
         return sorted(
             trackings,

@@ -3,7 +3,7 @@
 La autenticación oficial se gestiona mediante Amazon Cognito.
 Ahora:
   * Amazon Cognito como fuente de verdad para auth (passwords, activaciÃ³n, flows).
-  * Verify token: Cognito RS256 via JWKS PÃšBLICO (python-jose), con FALLBACK al
+  * Verify token: Cognito RS256 via JWKS PÃšBLICO (PyJWT), con FALLBACK al
     legacy JWT HS256 (JWT_SECRET) durante la migracion gradual del frontend.
   * Flujos: login (NEW_PASSWORD_REQUIRED challenge), forgot/reset password
     (codigo 6 digitos Cognito/SES), confirm-new-password tras challenge.

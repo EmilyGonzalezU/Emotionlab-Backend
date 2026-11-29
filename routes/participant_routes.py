@@ -24,19 +24,10 @@ def _actor_uid():
     return str(user.get("uid") or user.get("sub") or claims.get("sub") or "")
 
 def _visible(participant):
-    uid = _actor_uid()
-    if not uid or not participant:
-        return False
-    if str(participant.get("created_by") or "") == uid:
-        return True
-    sessions = current_app.extensions["services"]["session_service"].list_sessions(include_raw_json=False)
-    return any(s.get("owner_id") == uid and s.get("participant_id") == participant.get("participant_id") for s in sessions)
+    return bool(_actor_uid() and participant)
 
 def _visible_many(participants):
-    uid = _actor_uid()
-    sessions = current_app.extensions["services"]["session_service"].list_sessions(include_raw_json=False) if uid else []
-    owned_ids = {s.get("participant_id") for s in sessions if s.get("owner_id") == uid and s.get("participant_id")}
-    return [p for p in participants if p.get("created_by") == uid or p.get("participant_id") in owned_ids]
+    return list(participants) if _actor_uid() else []
 
 
 # ==========================================================

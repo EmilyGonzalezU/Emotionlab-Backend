@@ -63,13 +63,33 @@ def _tracking_public(tracking):
         "tracking_code",
         "created_at",
         "updated_at",
+        "created_by",
     )
 
-    return {
+    result = {
         field: tracking.get(field)
         for field in fields
         if tracking.get(field) is not None
     }
+    creator_id = str(tracking.get("created_by") or "")
+    user_service = current_app.extensions["services"].get("user_service")
+    creator = user_service.get_user(creator_id) if creator_id and user_service else None
+    result["creator_name"] = str((creator or {}).get("nombre") or "Especialista no identificado") if creator_id else "No identificado"
+    return result
+
+
+def _decorate_session_creators(sessions):
+    user_service = current_app.extensions["services"].get("user_service")
+    names = {}
+    for session in sessions:
+        owner_id = str(session.get("owner_id") or "")
+        if owner_id and owner_id not in names:
+            user = user_service.get_user(owner_id) if user_service else None
+            names[owner_id] = str((user or {}).get("nombre") or "Especialista no identificado")
+    return [
+        {**session, "owner_name": names.get(str(session.get("owner_id") or ""), "No identificado")}
+        for session in sessions
+    ]
 
 
 def _handle_service_error(message):
@@ -219,7 +239,7 @@ def list_available_sessions():
             actor_ctx=_actor_context(),
         )
 
-        return jsonify(sessions), 200
+        return jsonify(_decorate_session_creators(sessions)), 200
 
     except RuntimeError as error:
         return jsonify({"error": str(error)}), 503
@@ -272,7 +292,7 @@ def get_tracking_sessions(tracking_id):
             actor_ctx=_actor_context(),
         )
 
-        return jsonify(sessions), 200
+        return jsonify(_decorate_session_creators(sessions)), 200
 
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
@@ -359,7 +379,7 @@ def get_follow_up(tracking_id):
             actor_ctx=_actor_context(),
         )
 
-        return jsonify(registros), 200
+        return jsonify(_decorate_session_creators(registros)), 200
 
     except ValueError as error:
         return jsonify({"error": str(error)}), 400

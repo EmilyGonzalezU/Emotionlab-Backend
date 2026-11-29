@@ -96,6 +96,7 @@ Thumbs.db
 *.bak
 lambda-model-test.zip
 aws_test/
+model-v8-test-aws.json
 EmotionLabBackend.spec
 lambda-sync/
 lambda-model-test/
